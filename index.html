@@ -945,6 +945,7 @@
   let editingPreset = null;
   let scanMode = false, scanFields = [], currentScanIdx = 0, currentScanData = {};
   let pendingScanTimer = null;
+  let duplicateWarningActive = false;
   let syncBusy = false;
   let dirtyProjectIds = new Set(), dirtyItemIds = new Set();
   let syncDebounceTimer = null;
@@ -1421,6 +1422,8 @@
     // en realidad se reanudaba solo un instante después, robando el foco de
     // vuelta y a veces guardando un artículo que ya no se quería.
     if(pendingScanTimer) { clearTimeout(pendingScanTimer); pendingScanTimer = null; }
+    duplicateWarningActive = false;
+    document.getElementById('duplicate-warning-popup')?.remove();
     scanMode = false;
     cameraModeActive = false;
     document.getElementById('scanning-banner').classList.remove('show');
@@ -1495,7 +1498,12 @@
   }
 
   function processScanCode(code) {
-    if(!scanMode || currentScanIdx >= scanFields.length) return;
+    // "duplicateWarningActive" sigue bloqueando el escaneo aunque el código
+    // duplicado no haya sido el ÚLTIMO campo "Escanear": sin esto, seguir
+    // escaneando los campos restantes del mismo artículo terminaba
+    // completando y guardando el duplicado igual, sin que la persona tocara
+    // ninguno de los botones del aviso.
+    if(!scanMode || duplicateWarningActive || currentScanIdx >= scanFields.length) return;
 
     const field = scanFields[currentScanIdx];
     currentScanData[field.key] = code.trim();
@@ -1542,6 +1550,7 @@
   // explícitamente ver el artículo existente, guardar de todas formas (si de
   // verdad hay dos unidades con el mismo código), o descartar y re-escanear.
   function showDuplicateWarning(existingItem, scanData, project, isComplete) {
+    duplicateWarningActive = true;
     document.getElementById('quick-options-popup')?.remove();
     document.getElementById('duplicate-warning-popup')?.remove();
     if(navigator.vibrate) navigator.vibrate([150, 80, 150, 80, 150]);
@@ -1572,11 +1581,13 @@
     document.body.appendChild(popup);
 
     document.getElementById('dup-view').onclick = () => {
+      duplicateWarningActive = false;
       popup.remove();
       stopScanning();
       openItemSheet(existingItem.id);
     };
     document.getElementById('dup-save-anyway').onclick = () => {
+      duplicateWarningActive = false;
       popup.remove();
       if(isComplete) {
         saveScannedItemQuick(scanData);
@@ -1592,6 +1603,7 @@
       }
     };
     document.getElementById('dup-rescan').onclick = () => {
+      duplicateWarningActive = false;
       popup.remove();
       showToast('Descartado, listo para re-escanear');
       resumeScanningForNextItem();
@@ -1628,6 +1640,7 @@
   }
 
   function resumeScanningForNextItem() {
+    duplicateWarningActive = false;
     currentScanData = {};
     currentScanIdx = 0;
     const project = getCurrentProject();
